@@ -619,6 +619,66 @@ def test_aggregate_with_weights(ds=ds):
 		pd.testing.assert_series_equal(agg_num.agg.test,pd.Series([[[[4,5,6]]]],name='test'))
 
 
+def test_aggregate_with_allzero_weights(ds=ds):
+	# Polygons in which all the additional weights are 0 (e.g., no
+	# population) have no weighted average, and should be nan, not 0
+
+	# One polygon over the equator pixels (weight 0), one over the 1 N 
+	# pixels (weight 1)
+	gdf = {'name':['test1','test2'],
+				'geometry':[Polygon([(0,-0.4),(0,0.4),(1,0.4),(1,-0.4),(0,-0.4)]),
+							Polygon([(0,0.6),(0,1.4),(1,1.4),(1,0.6),(0,0.6)])]}
+	gdf = gpd.GeoDataFrame(gdf,crs="EPSG:4326")
+
+	weights = xr.DataArray(data=np.array([[0,0],[1,1]]),
+								dims=['lat','lon'],
+								coords=[ds.lat,ds.lon])
+
+	pix_agg = create_raster_polygons(ds.copy(),weights=weights)
+
+	# Get pixel overlaps
+	wm_for = get_pixel_overlaps(gdf,pix_agg,impl='for_loop')
+	wm_dot = get_pixel_overlaps(gdf,pix_agg,impl='dot_product')
+
+	# Get aggregate
+	series_out = pd.Series([[[[np.nan,np.nan,np.nan]]],[[[7,8,9]]]],name='test')
+	agg_for = aggregate(ds,wm_for,impl='for_loop')
+	pd.testing.assert_series_equal(agg_for.agg.test,series_out)
+	agg_dot = aggregate(ds,wm_dot,impl='dot_product')
+	pd.testing.assert_series_equal(agg_dot.agg.test,series_out)
+	if _has_numba:
+		agg_num = aggregate(ds,wm_for,impl='numba')
+		pd.testing.assert_series_equal(agg_num.agg.test,series_out)
+
+
+def test_aggregate_with_allnan_polygon(ds=ds):
+	# A polygon that only covers nan pixels should be nan, also if other
+	# polygons in the same geodataframe do have data
+	gdf = {'name':['test1','test2'],
+				'geometry':[Polygon([(0,-0.4),(0,0.4),(1,0.4),(1,-0.4),(0,-0.4)]),
+							Polygon([(0,0.6),(0,1.4),(1,1.4),(1,0.6),(0,0.6)])]}
+	gdf = gpd.GeoDataFrame(gdf,crs="EPSG:4326")
+
+	ds_nan = ds.copy()
+	ds_nan['test'] = ds_nan['test'].where(ds_nan.lat!=0)
+
+	pix_agg = create_raster_polygons(ds_nan.copy())
+
+	# Get pixel overlaps
+	wm_for = get_pixel_overlaps(gdf,pix_agg,impl='for_loop')
+	wm_dot = get_pixel_overlaps(gdf,pix_agg,impl='dot_product')
+
+	# Get aggregate
+	series_out = pd.Series([[[[np.nan,np.nan,np.nan]]],[[[7,8,9]]]],name='test')
+	agg_for = aggregate(ds_nan,wm_for,impl='for_loop')
+	pd.testing.assert_series_equal(agg_for.agg.test,series_out)
+	agg_dot = aggregate(ds_nan,wm_dot,impl='dot_product')
+	pd.testing.assert_series_equal(agg_dot.agg.test,series_out)
+	if _has_numba:
+		agg_num = aggregate(ds_nan,wm_for,impl='numba')
+		pd.testing.assert_series_equal(agg_num.agg.test,series_out)
+
+
 def test_aggregate_with_mismatched_grid():
 	# This is to see if the subset_find call works
 

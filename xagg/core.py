@@ -593,7 +593,9 @@ if _has_numba:
         data = data[~nans]
         weights = weights[~nans]
     
-        if len(data) == 0:
+        # Return nan if there is nothing to average (only nan pixels, or
+        # only pixels with an additional weight of 0)
+        if np.sum(weights) == 0:
             agg = np.nan
         else:
             agg = np.sum(data*weights)/np.sum(weights)
@@ -748,16 +750,17 @@ def aggregate(ds,wm,impl=None,silent=None):
                 # because of the user-supplied weights. here we normalize the
                 # weights so they add up to 1 and fill any nan's with 0 so they
                 # won't be counted
-                normed_weights = weights_and_overlaps/weights_and_overlaps.sum(dim = "loc", skipna=True)
+                total_weights = weights_and_overlaps.sum(dim = "loc", skipna=True)
+                normed_weights = weights_and_overlaps/total_weights
                 normed_weights = normed_weights.fillna(0)
 
                 # finally we do the dot product to get the weighted averages
                 aggregated_array = normed_weights.dot(var_array_filled, dim='loc')
 
-                # if the original gridded values were all nan, make the final
-                # aggregation nan
-                if np.isnan(var_array.values).all():
-                    aggregated_array = aggregated_array * np.nan
+                # if there is nothing to average in a polygon (only nan pixels,
+                # or only pixels with a user-supplied weight of 0), make the
+                # final aggregation nan
+                aggregated_array = aggregated_array.where(total_weights != 0)
 
                 data_dict[var] = aggregated_array
 
@@ -815,10 +818,12 @@ def aggregate(ds,wm,impl=None,silent=None):
                             normed_areaweights = normalize(tmp_areas*weights[wm.agg.iloc[poly_idx,:].pix_idxs],drop_na=True)
 
                             # Take the weighted average of all the pixel values to calculate the 
-                            # aggregated value for the shapefile
+                            # aggregated value for the shapefile (min_count=1 makes sure that the
+                            # result is nan, not 0, if there is nothing to average, e.g., if all
+                            # the additional weights within the polygon are 0)
                             wm.agg.loc[poly_idx,var] = [[((ds[var].isel(loc=wm.agg.iloc[poly_idx,:].pix_idxs)*
                                                              normed_areaweights).
-                                                            sum('loc')).values]]
+                                                            sum('loc',min_count=1)).values]]
 
                         else:
                             wm.agg.loc[poly_idx,var] = [[(ds[var].isel(loc=0)*np.nan).values]]
